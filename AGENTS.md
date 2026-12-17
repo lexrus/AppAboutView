@@ -16,6 +16,30 @@
 - `swift test --filter AppAboutViewUITests` — run screenshot tests on macOS; images land in `./screenshots/`.
 - `swiftlint` — lint using `.swiftlint.yml` (optional but recommended).
 
+## Parallel-Build Compilation Cache (Xcode 26+)
+
+When several agents build this repo in parallel (one Git worktree each), give every worktree its own DerivedData and share one compilation-cache (CAS) store so worktrees reuse each other's compiled artifacts. On Xcode 27+, prefix mapping keeps cache keys independent of each worktree's absolute path:
+
+```bash
+WORKTREE_ROOT="$(pwd)" xcodebuild <usual build arguments> \
+  COMPILATION_CACHE_ENABLE_CACHING=YES \
+  COMPILATION_CACHE_CAS_PATH="$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex" \
+  SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+  CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES \
+  SWIFT_OTHER_PREFIX_MAPPINGS="$WORKTREE_ROOT=/^wt" \
+  CLANG_OTHER_PREFIX_MAPPINGS="$WORKTREE_ROOT=/^wt" \
+  COMPILER_INDEX_STORE_ENABLE=NO INDEX_ENABLE_DATA_STORE=NO
+```
+
+Rules:
+
+- Never point two concurrent builds at one DerivedData; the CAS path above is the only shared location. A cold build in a new worktree should hit the shared cache for nearly everything.
+- Enabling prefix mapping changes every cache key: the first build after enabling repopulates the cache once.
+- Turn prefix mapping OFF for targets that resolve files through `#filePath` (snapshot/reference-image tests) and for builds that collect code coverage: `SWIFT_ENABLE_PREFIX_MAPPING=NO SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=NO CLANG_ENABLE_PREFIX_MAPPING=NO CLANG_ENABLE_PROJECT_PREFIX_MAPPING=NO`.
+- Keep module caches per-DerivedData; never share or symlink a ModuleCache between worktrees.
+- Quote any setting value containing `$(...)` on the xcodebuild command line, or the shell expands it to empty.
+- `swift test` in local SwiftPM packages does not read these settings; run it as usual.
+
 ## Coding Style & Naming Conventions
 
 - Swift 6, 4-space indent; soft line length 120 (150 hard). Trailing commas enabled.
